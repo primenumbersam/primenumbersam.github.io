@@ -48,6 +48,7 @@
     }
     </script>
 
+    <script>document.documentElement.dataset.theme = localStorage.getItem('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');</script>
     <style>
         /* Design Tokens */
         :root {
@@ -56,6 +57,13 @@
             --hm: #999;
             --fw: 800px;
             --bc: #eee
+        }
+
+        html[data-theme="dark"] {
+            --bg: #111;
+            --tx: #eee;
+            --hm: #888;
+            --bc: #333
         }
 
         /* Base */
@@ -73,20 +81,28 @@
             display: flex;
             flex-direction: column;
             align-items: center;
-            padding: 1rem 0;
+            max-width: var(--fw);
+            margin: 0 auto;
+            padding: 1rem 1.5rem;
             border-bottom: 1px solid var(--bc)
         }
 
-        .lang-switch {
+        .switch-group {
+            display: flex;
+            gap: .5rem;
+            margin-bottom: 1.5rem
+        }
+
+        .switch-btn {
             cursor: pointer;
             font-size: .75rem;
             border: 1px solid var(--tx);
             padding: 2px 8px;
-            margin-bottom: 1.5rem;
-            transition: .2s
+            transition: .2s;
+            user-select: none
         }
 
-        .lang-switch:hover {
+        .switch-btn:hover {
             background: var(--tx);
             color: var(--bg)
         }
@@ -138,7 +154,7 @@
         }
 
         .dropdown-item:hover {
-            background: #f8f8f8
+            background: var(--bc)
         }
 
         /* Hero Section */
@@ -295,7 +311,10 @@
 <body>
     <!-- Main Navigation -->
     <nav>
-        <div class="lang-switch" onclick="toggleLang()">MODE: EN / KO</div>
+        <div class="switch-group">
+            <div class="switch-btn" id="lang-btn" onclick="toggleLang()">KO</div>
+            <div class="switch-btn" id="theme-btn" onclick="toggleTheme()">☀</div>
+        </div>
         <div class="nav-menu-container" id="nav-container"></div>
     </nav>
 
@@ -308,7 +327,6 @@
         </div>
         <div id="text-intro"></div>
         <div class="hero-cta-container">
-            <!-- JavaScript(updateBtn)에서 텍스트와 링크가 동적으로 주입됩니다 -->
             <a class="brutal-btn" id="btn-1"></a>
             <a class="brutal-btn" id="btn-2"></a>
         </div>
@@ -331,9 +349,9 @@
     <!-- RAW Data for Navigation -->
     <script id="nav-data" type="text/plain">
 - Study, 좋문지식
-    - Naver Blog, 직설적 시사경제, https://blog.naver.com/primenumbersam
-    - Notion Blog, 반자동 기술학습, https://notion.gitsam.com
-    - Youtube Channel, 풀자동 예술영상, https://gitsam.notion.site/SNS-AI-Directing-Studio-243d716ee0de801ba510d76792aef641?pvs=74
+    - Critics Blog, 직설적 시사경제, https://blog.naver.com/primenumbersam
+    - Tech Blog, 반자동 기술학습, https://notion.gitsam.com
+    - Arts Youtube, 풀자동 예술영상, https://gitsam.notion.site/SNS-AI-Directing-Studio-243d716ee0de801ba510d76792aef641?pvs=74
 - Produce, 좋소생산
     - Labs, 창작실험, https://gitsam.com/labs
     - Books, 집필서적, https://books.gitsam.com
@@ -344,7 +362,7 @@
     <!-- RAW Data for Hero Content -->
     <script id="hero-data" type="text/plain">
 - WHO, 누구
-    - Quant: Quant Investment Planner, 퀀트: 정량적 투자전략 설계자
+    - Quant: Quant Strategy Builder, 퀀트: 정량적 투자전략 설계자
     - Hacker: ICT System Engineer, 해커: 정보통신기술활용 공학자
     - Ethos: Consistent|Clear|Concise, 철학: 일관성·투명성·경량성
 - WHY, 왜
@@ -358,96 +376,95 @@
     </script>
 
     <script>
-        /**
-         * STATE & HELPERS
-         * curL: 0=EN, 1=KO (change to 0 for English default)
-         */
-        let curL = 1, hTabs = [], aIdx = 0, tT = null;
+        /** STATE & HELPERS (lang: 0=EN, 1=KO) */
+        let lang = 1, tabs = [], tabIdx = 0, timer = null;
+        const doc = document.documentElement;
         const $ = id => document.getElementById(id);
+        const L = (en, ko) => lang ? ko : en;
+        const isDark = () => doc.dataset.theme === 'dark';
 
-        /* Shared line parser for raw data scripts */
         function parseLines(id, cb) {
-            $(id).innerText.trim().split('\n').forEach(l => {
+            $(id).textContent.trim().split('\n').forEach(l => {
                 cb(l.search(/\S/), l.trim().substring(2).split(',').map(s => s.trim()));
             });
         }
 
-        /* Lang-aware text picker */
-        const L = (en, ko) => curL ? ko : en;
+        function parseHero() {
+            let cur = null;
+            parseLines('hero-data', (indent, [en, ko]) => {
+                if (!indent) { if (cur) tabs.push(cur); cur = { title: { en, ko }, items: [] }; }
+                else cur.items.push({ en, ko });
+            });
+            if (cur) tabs.push(cur);
+        }
 
-        /** NAVIGATION: Parses #nav-data into hierarchical menu */
         function renderNav() {
-            const c = $('nav-container'); c.innerHTML = '';
+            const nav = $('nav-container'); nav.innerHTML = '';
             parseLines('nav-data', (indent, [en, ko, url]) => {
                 if (!indent) {
                     const d = document.createElement('div'); d.className = 'nav-item';
                     d.innerHTML = `${L(en, ko)}<div class="dropdown"></div>`;
-                    c.appendChild(d);
+                    nav.appendChild(d);
                 } else {
                     const a = document.createElement('a'); a.className = 'dropdown-item';
                     a.href = url || `#${en.toLowerCase().replace(/\s+/g, '-')}`;
-                    a.innerText = L(en, ko);
-                    c.lastChild.querySelector('.dropdown').appendChild(a);
+                    a.textContent = L(en, ko);
+                    nav.lastChild.querySelector('.dropdown').appendChild(a);
                 }
             });
         }
 
-        /** HERO DATA: Converts #hero-data into structured tabs */
-        function parseHero() {
-            hTabs = []; let t = null;
-            parseLines('hero-data', (indent, [en, ko]) => {
-                if (!indent) { if (t) hTabs.push(t); t = { title: { en, ko }, items: [] }; }
-                else t.items.push({ en, ko });
-            });
-            if (t) hTabs.push(t);
-        }
-
-        /** HERO TABS RENDERING */
-        function renderHero() {
-            const h = $('tab-headers'); h.innerHTML = '';
-            hTabs.forEach((t, i) => {
+        function renderTabs() {
+            const el = $('tab-headers'); el.innerHTML = '';
+            tabs.forEach((t, i) => {
                 const b = document.createElement('button');
-                b.className = `tab-btn${i === aIdx ? ' active' : ''}`;
-                b.innerText = L(t.title.en, t.title.ko);
-                b.onclick = () => { if (aIdx !== i) { aIdx = i; renderHero(); renderContent(); } };
-                h.appendChild(b);
+                b.className = `tab-btn${i === tabIdx ? ' active' : ''}`;
+                b.textContent = L(t.title.en, t.title.ko);
+                b.onclick = () => { if (tabIdx !== i) { tabIdx = i; renderTabs(); renderContent(); } };
+                el.appendChild(b);
             });
         }
 
-        /** TYPING EFFECT */
         async function renderContent() {
-            const c = $('hero-content'); c.innerHTML = ''; if (tT) clearTimeout(tT);
-            for (const item of hTabs[aIdx].items) {
-                const txt = L(item.en, item.ko), el = document.createElement('div');
-                el.className = 'content-line'; el.textContent = '> '; c.appendChild(el);
+            const box = $('hero-content'); box.innerHTML = ''; clearTimeout(timer);
+            for (const item of tabs[tabIdx].items) {
+                const txt = L(item.en, item.ko), line = document.createElement('div');
+                line.className = 'content-line'; line.textContent = '> '; box.appendChild(line);
                 await new Promise(r => {
-                    let j = 0;
-                    (function ty() { j < txt.length ? (el.textContent += txt[j++], tT = setTimeout(ty, 20)) : r(); })();
+                    let i = 0;
+                    (function type() { i < txt.length ? (line.textContent += txt[i++], timer = setTimeout(type, 20)) : r(); })();
                 });
             }
         }
-        // http://quant.gitsam.com
 
-        function updateBtn() {
-            $('btn-1').innerText = L('D2C Site', '자사몰');
-            $('btn-1').href = 'https://github.com/primenumbersam/lms';
-            $('btn-2').innerText = L('Marketplace', '입점몰');
-            $('btn-2').href = 'https://link.inpock.co.kr/gitsam';
+        function renderTheme() {
+            $('theme-btn').textContent = isDark() ? '☾' : '☀';
         }
 
-        function updateLiteracyText() {
-            $('text-intro').innerText = L(
+        function render() {
+            $('lang-btn').textContent = L('EN', 'KO');
+            $('text-intro').textContent = L(
                 "Self Defense against Power Asymmetry",
                 "'투자'분야 호갱흑우낚시 방어 훈련 및 도구"
             );
+            $('btn-1').textContent = L('D2C Site', '자사몰');
+            $('btn-1').href = 'https://github.com/primenumbersam/lms';
+            $('btn-2').textContent = L('Marketplace', '입점몰');
+            $('btn-2').href = 'https://link.inpock.co.kr/gitsam';
+            renderNav(); renderTabs(); renderContent();
         }
 
-        /** LANGUAGE TOGGLE */
-        function toggleLang() { curL ^= 1; renderNav(); renderHero(); renderContent(); updateBtn(); updateLiteracyText(); }
+        function toggleLang() { lang ^= 1; render(); }
 
-        /** INITIALIZATION */
+        function toggleTheme() {
+            const next = isDark() ? 'light' : 'dark';
+            doc.dataset.theme = next;
+            localStorage.setItem('theme', next);
+            renderTheme();
+        }
+
         document.addEventListener('DOMContentLoaded', async () => {
-            parseHero(); renderNav(); renderHero(); renderContent(); updateBtn(); updateLiteracyText();
+            parseHero(); renderTheme(); render();
             $('current-year').textContent = new Date().getFullYear();
             try { const r = await fetch('ascii-art.txt'); if (r.ok) $('hero-art-frame').textContent = await r.text(); } catch (e) { }
         });
